@@ -108,11 +108,11 @@ export function redactValue(s) {
       return `${lead}${user}:${MASK}@`;
     })
     // sensitive query / fragment parameters
-    .replace(/([?&#;])([^=&#\s]+)=([^&#\s]*)/g, (m, sep, name, val) => (SECRET_FLAG.test(name) || looksLikeToken(val) ? `${sep}${name}=${MASK}` : m))
+    .replace(/([?&#;])([^=&#\s"']+)=([^&#\s"']*)/g, (m, sep, name, val) => (SECRET_FLAG.test(name) || looksLikeToken(val) ? `${sep}${name}=${MASK}` : m))
     // "Bearer xyz", "Basic xyz", "token xyz"
-    .replace(/\b(Bearer|Basic|Token)(\s+)\S+/gi, (m, word, sp) => `${word}${sp}${MASK}`)
+    .replace(/\b(Bearer|Basic|Token)(\s+)(?:"[^"]*"|'[^']*'|[^\s"']+)/gi, (m, word, sp) => `${word}${sp}${MASK}`)
     // NAME=value pairs with a secret-ish name (env-style)
-    .replace(/(^|[\s,])([A-Za-z_][\w.-]*)=(\S+)/g, (m, lead, name, val) => (SECRET_FLAG.test(name) ? `${lead}${name}=${MASK}` : m))
+    .replace(/(^|[\s,"'(])([A-Za-z_][\w.-]*)=(?:"[^"]*"|'[^']*'|[^\s"']+)/g, (m, lead, name) => (SECRET_FLAG.test(name) ? `${lead}${name}=${MASK}` : m))
     // "Header-Name: value" with a secret header name
     .replace(/^([\w-]+)(\s*:\s*)(.+)$/, (m, name, sep) => (SECRET_HEADER.test(name) ? `${name}${sep}${MASK}` : m));
   // webhook URLs: keep the host, drop the path (it is the credential)
@@ -233,10 +233,14 @@ function redactArgList(args, depth) {
       continue;
     }
     // One argument holding a whole command line (cmd /c "npx --token X pkg"):
-    // redact its words as arguments too, preserving quotes around unchanged parts.
+    // split quote-aware first so redacting one token never eats quotes around later args.
+    // A single "Header-Name: ..." string is not a command line; redact it as a header.
     if (depth === 0 && /\s/.test(a.trim())) {
-      const v = redactValue(a);
-      const parts = splitCommand(v);
+      if (/^[\w-]{2,}\s*:(?!\/\/)/.test(a)) {
+        out.push(redactHeader(a).text);
+        continue;
+      }
+      const parts = splitCommand(a);
       const words = parts.map((p) => p.value);
       const red = redactArgList(words, 1);
       if (red.some((w, j) => w !== words[j])) {
@@ -246,7 +250,7 @@ function redactArgList(args, depth) {
           return (q === '"' || q === "'") && parts[j].raw.endsWith(q) && /\s/.test(w) ? `${q}${w}${q}` : w;
         }).join(' '));
       } else {
-        out.push(v);
+        out.push(a);
       }
       continue;
     }
@@ -259,8 +263,9 @@ function redactHeader(v) {
   const m = /^([\w-]+)(\s*:\s*)(.*)$/s.exec(v);
   if (!m) return { text: redactValue(v), continues: false };
   if (!SECRET_HEADER.test(m[1])) return { text: `${m[1]}${m[2]}${redactValue(m[3])}`, continues: false };
-  // "Authorization:" with the value in the following words
+  // "Authorization:" or "Authorization: Bearer" with the token in the following words
   if (m[3] === '') return { text: v, continues: true };
+  if (/^(?:bearer|basic|token)$/i.test(m[3].trim())) return { text: `${m[1]}${m[2]}${MASK}`, continues: true };
   return { text: `${m[1]}${m[2]}${MASK}`, continues: false };
 }
 

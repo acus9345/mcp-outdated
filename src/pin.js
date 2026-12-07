@@ -129,21 +129,24 @@ export function rewriteConfig(cfg, targets) {
     const p = JSON.parse(key);
     if (isSecretPath(p, getAt(cfg.doc, p))) secretSpans.push(span);
   }
-  // Any argument that argument redaction would change also hides its line.
-  for (const t of targets) {
-    const entry = getAt(cfg.doc, t.row._path);
+  // Any argument that argument redaction would change also hides its line,
+  // including sibling servers sharing the same line (e.g., minified configs).
+  const entries = cfg.servers && cfg.servers.length
+    ? cfg.servers.map((s) => ({ path: s.path, entry: s.entry }))
+    : targets.map((t) => ({ path: t.row._path, entry: getAt(cfg.doc, t.row._path) }));
+  for (const { path: srvPath, entry } of entries) {
     if (!entry || typeof entry !== 'object') continue;
     if (Array.isArray(entry.args)) {
       const args = entry.args.map(String);
       const red = redactArgs(args);
       red.forEach((v, i) => {
-        const span = cfg.spans.get(pathKey([...t.row._path, 'args', i]));
+        const span = cfg.spans.get(pathKey([...srvPath, 'args', i]));
         if (span && v !== args[i]) secretSpans.push(span);
       });
     }
     if (typeof entry.command === 'string') {
       const words = splitCommand(entry.command).map((w) => w.value);
-      const span = cfg.spans.get(pathKey([...t.row._path, 'command']));
+      const span = cfg.spans.get(pathKey([...srvPath, 'command']));
       if (span && (redactValue(entry.command) !== entry.command || redactArgs(words).some((v, i) => v !== words[i]))) secretSpans.push(span);
     }
   }

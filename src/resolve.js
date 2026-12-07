@@ -76,10 +76,11 @@ function commandWords(command, exists) {
   if (exists(trimmed)) return [{ value: trimmed, start: command.indexOf(trimmed), end: command.indexOf(trimmed) + trimmed.length, raw: trimmed, verified: true }];
   const words = splitCommand(command);
   if (!words.length) return words;
+  if (words[0].raw !== words[0].value && exists(words[0].value)) words[0] = { ...words[0], verified: true };
   // Unquoted absolute path containing spaces, e.g. C:\Program Files\nodejs\npx.cmd -y pkg
   if (ABS_PATH.test(words[0].raw) && words[0].raw === words[0].value) {
     for (let k = 0; k < words.length; k++) {
-      if (k > 0 && (/^(?:[\\/]|-[A-Za-z-])/.test(words[k].raw))) break;
+      if (k > 0 && (/^(?:[\\/]|-[A-Za-z-])/.test(words[k].raw) || /:\/\//.test(words[k].raw))) break;
       const joined = command.slice(words[0].start, words[k].end);
       const onDisk = exists(joined);
       if (onDisk || (k > 0 && KNOWN_LAUNCHERS.has(launcherName(joined)))) {
@@ -93,6 +94,7 @@ function commandWords(command, exists) {
     // (flagged so its tail is never displayed as the launcher name).
     if (!KNOWN_LAUNCHERS.has(launcherName(words[0].value))) {
       for (let k = 0; k < words.length; k++) {
+        if (k > 0 && (/^(?:[\\/]|-[A-Za-z-])/.test(words[k].raw) || /:\/\//.test(words[k].raw))) break;
         if (words[k].raw === words[k].value && /\.(exe|cmd|bat|ps1|com)$/i.test(words[k].value)) {
           const joined = command.slice(words[0].start, words[k].end);
           return [{ value: joined, start: words[0].start, end: words[k].end, raw: joined }, ...words.slice(k + 1)];
@@ -104,15 +106,24 @@ function commandWords(command, exists) {
   return words;
 }
 
+function unwrapSingleCommand(command) {
+  const trimmed = command.trim();
+  if (!trimmed) return '';
+  const parts = splitCommand(trimmed);
+  if (parts.length === 1 && parts[0].raw === trimmed) return parts[0].value;
+  return command;
+}
+
 function buildArgv(entry, exists) {
   const command = typeof entry.command === 'string' ? entry.command : '';
   const args = Array.isArray(entry.args) ? entry.args : [];
   if (args.length === 0 && /\s/.test(command.trim())) {
     return commandWords(command, exists).map((w) => ({ value: w.value, whole: !!w.whole, word: !w.whole, verified: !!w.verified, loc: { field: 'command', start: w.start, end: w.end, raw: w.raw } }));
   }
+  const cmd = unwrapSingleCommand(command);
   // Explicit command + args: never split either one for resolution. For
   // display, commandName() still cuts an unverified command at its executable.
-  const argv = [{ value: command, verified: /\s/.test(command) ? exists(command.trim()) : true, loc: { field: 'command' } }];
+  const argv = [{ value: cmd, verified: /\s/.test(cmd) ? exists(cmd.trim()) : true, loc: { field: 'command' } }];
   args.forEach((a, index) => argv.push({ value: typeof a === 'string' ? a : String(a), loc: { field: 'args', index }, nonString: typeof a !== 'string' }));
   return argv;
 }

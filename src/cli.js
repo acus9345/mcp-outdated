@@ -84,6 +84,7 @@ export function parseArgs(argv) {
         }
         case '--fail-on': {
           const list = val.split(',').map((s) => s.trim()).filter(Boolean).map((s) => (s === '@latest' || s === 'latest' ? 'unpinned' : s));
+          if (!list.length) throw new UsageError('--fail-on needs at least one category (outdated, unpinned, unknown)');
           for (const s of list) if (!FAIL_ON.has(s)) throw new UsageError(`--fail-on: unknown category "${s}" (use outdated, unpinned, unknown)`);
           o.failOn = list;
           break;

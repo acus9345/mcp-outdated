@@ -13,9 +13,21 @@ export function loadAll(opts) {
   const home = opts.home ? path.resolve(opts.home) : os.homedir();
   const project = path.resolve(opts.project || process.cwd());
   const env = opts.env || process.env;
-  const list = opts.configs && opts.configs.length
-    ? opts.configs.map((f) => classify(f))
-    : candidates({ home, project, env, homeOverride: !!opts.home });
+  let list;
+  if (opts.configs && opts.configs.length) {
+    const seen = new Set();
+    const fold = process.platform === 'win32';
+    list = [];
+    for (const f of opts.configs) {
+      const c = classify(f);
+      const key = fold ? c.file.toLowerCase() : c.file;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push(c);
+    }
+  } else {
+    list = candidates({ home, project, env, homeOverride: !!opts.home });
+  }
   const configs = [];
   const warnings = [];
   for (const cand of list) {
